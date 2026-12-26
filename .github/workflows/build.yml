@@ -1,0 +1,326 @@
+name: Build CamesWeather APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Buat file proyek
+        run: |
+          mkdir -p $(dirname settings.gradle)
+          cat > settings.gradle <<'CAMES_EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          CAMES_EOF
+          mkdir -p $(dirname app/build.gradle)
+          cat > app/build.gradle <<'CAMES_EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.cames.weather'
+            compileSdk 34
+            defaultConfig { applicationId 'com.cames.weather'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          CAMES_EOF
+          mkdir -p $(dirname app/src/main/AndroidManifest.xml)
+          cat > app/src/main/AndroidManifest.xml <<'CAMES_EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="CamesWeather" android:icon="@drawable/ic_launcher" android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          CAMES_EOF
+          mkdir -p $(dirname app/src/main/java/com/cames/weather/MainActivity.java)
+          cat > app/src/main/java/com/cames/weather/MainActivity.java <<'CAMES_EOF'
+          package com.cames.weather;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          public class MainActivity extends Activity {
+            private WebView w;
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              getWindow().setStatusBarColor(0xFF0B1424);
+              getWindow().setNavigationBarColor(0xFF0E1534);
+              w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.setWebViewClient(new WebViewClient());
+              setContentView(w);
+              w.loadUrl("file:///android_asset/index.html");
+            }
+          }
+          CAMES_EOF
+          mkdir -p $(dirname app/src/main/assets/index.html)
+          cat > app/src/main/assets/index.html <<'CAMES_EOF'
+          <!doctype html>
+          <html lang="id"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+          <title>CamesWeather</title>
+          <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,200;6..72,400&display=swap" rel="stylesheet">
+          <style>
+          *{box-sizing:border-box;margin:0;padding:0}
+          body{font:400 15px 'Instrument Sans',system-ui,sans-serif;color:#f6f8fc;background:#0b1424;text-shadow:0 1px 10px #0007}
+          canvas{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+          main{max-width:480px;margin:auto;padding-top:env(safe-area-inset-top)}
+          h1,#temp,.big{font-family:Newsreader,Georgia,serif}
+          button,input{font:inherit;color:inherit}
+          nav{display:flex;margin:12px 14px;border-radius:99px;overflow:hidden}
+          nav button{flex:1;background:none;border:0;padding:13px 2px;font-size:13px;font-weight:600}
+          header{min-height:calc(100vh - 40px);display:flex;flex-direction:column;padding-bottom:14px}
+          #time{margin:auto 14px 0;border-radius:22px;padding:6px 18px 12px}
+          #time button{background:none;border:0;font-weight:600}
+          #hr{width:100%;padding:0;margin:0;accent-color:#ffd082}
+          .hero{padding:14px 24px}
+          h1{font-size:32px;font-weight:400}
+          #temp{font-size:164px;font-weight:200;line-height:.95;letter-spacing:-7px}
+          #cond{font:400 24px Newsreader,Georgia,serif}
+          #range,#upd{opacity:.85;font-size:13px;margin-top:4px;display:block}
+          #warn:not(:empty){margin:14px 24px;padding-left:12px;border-left:3px solid #ffc861;font-size:13px}
+          .glass{background:linear-gradient(#20345599,#0d1a30bb);border:1px solid #ffffff24;}
+          [data-g=clear] .glass{background:#ffffff06;}
+          [data-g=tinted] .glass{background:#081530a8}
+          [data-g=solid] .glass{background:#111d33;}
+          [data-g=liquid] .glass{background:linear-gradient(135deg,#ffffff26,#ffffff03 40%,#ffffff12);box-shadow:inset 2px 2px 3px #ffffff70,inset -2px -2px 6px #ffffff30}
+          #panel{border-radius:34px 34px 0 0;padding:6px 22px 48px}
+          h2{font:400 21px Newsreader,Georgia,serif;margin:22px 0 12px;padding-top:18px;border-top:1px solid #ffffff22}
+          h2:first-child{border:0;padding-top:0}
+          #hours{overflow-x:auto;scrollbar-width:none}
+          #track{position:relative;display:flex;width:max-content}
+          .h{width:58px;text-align:center;font-size:13px}
+          .h b{display:block;height:80px;position:relative;font:400 19px Newsreader,serif}
+          .h b span{position:absolute;left:0;right:0}
+          .h small{color:#a9d6ff}
+          svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+          .ic{width:24px;height:24px;margin:7px auto;display:block}
+          #track>svg{position:absolute;left:0;overflow:visible;pointer-events:none}
+          .d{display:grid;grid-template-columns:46px 30px 30px 1fr 30px;gap:9px;align-items:center;height:40px}
+          .bar{height:4px;border-radius:4px;background:#ffffff1f;position:relative}
+          .bar i{position:absolute;height:100%;border-radius:4px;background:linear-gradient(90deg,#8fd0ff,#ffd082)}
+          .duo{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:center;text-align:center}
+          .big{font-size:30px;display:block}
+          .row{display:flex;justify-content:space-between;padding:9px 0}
+          dialog{margin:auto auto 0;width:100%;max-width:480px;max-height:65vh;border:0;border-radius:28px 28px 0 0;background:#101a2ef5;color:#fff;padding:14px}
+          dialog::backdrop{background:#0007}
+          dialog button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:12px;padding:13px}
+          dialog .on{background:#4c8dff55}
+          input{width:100%;padding:13px;border-radius:14px;border:0;margin-bottom:8px;background:#ffffff1c}
+          .brand{display:flex;align-items:center;gap:10px;margin:14px 20px 0;font-weight:600;font-size:17px}
+          .brand svg{width:40px;height:42px}
+          header{min-height:calc(100vh - 70px)}
+          #panel{padding:0 12px 40px;border:0;background:linear-gradient(#0e153400,#0e1534 420px)}
+          section{border-radius:24px;padding:18px;margin-bottom:12px}
+          [data-g] section h2,section h2{margin:0 0 14px;padding:0;border:0}
+          .d{grid-template-columns:62px 24px 34px 28px 1fr 28px;height:52px;gap:8px}
+          .d small{display:block;opacity:.65;font-size:12px}.d .ic{margin:0}.d .p{color:#8cc8ff;opacity:1}
+          .old{opacity:.45}.more{display:none}.open .more{display:grid}
+          #all{display:block;margin:10px auto 0;background:#ffffff18;border:0;border-radius:99px;padding:11px 22px}
+          .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px 8px;font-size:19px;text-align:center}
+          .grid small{display:block;font-size:11px;opacity:.65;margin-bottom:3px}
+          .aqi{height:6px;border-radius:6px;margin:12px 0 20px;position:relative;background:linear-gradient(90deg,#7ed957 16%,#ffd23f 16% 33%,#ff9b42 33% 50%,#ff5d5d 50% 66%,#b35cc4 66%)}
+          .aqi i{position:absolute;top:-4px;width:4px;height:14px;background:#fff;border-radius:3px}
+          #tdlg::backdrop{background:transparent}
+          [hidden]{display:none!important}
+          #temp{font-size:150px;margin-top:6px}
+          #back{margin-top:10px;background:#ffc861;color:#14213a;border:0;border-radius:99px;padding:9px 14px;font-weight:600;font-size:13px;text-shadow:none}
+          #chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:auto 12px 0}
+          #chips:empty{display:none}
+          #chips div{border-radius:18px;padding:10px;text-align:center;font:400 22px Newsreader,serif}
+          #chips small{display:block;font:12px 'Instrument Sans',sans-serif;opacity:.75}
+          section h2{font-size:20px}
+          dialog h2{margin:8px 6px 12px;padding:0;border:0}
+          dialog form button{background:#3b7cff;text-align:center;margin-bottom:8px}
+          button:active{transform:scale(.97)}
+          :focus-visible{outline:2px solid #ffc861}
+          </style></head><body>
+          <canvas id="sky"></canvas>
+          <main>
+          <header><div class="brand"><svg viewBox="200 40 1740 1820" aria-hidden="true"><g fill="#ffc21a" stroke="none"><rect x="1337" y="75" width="126" height="220" rx="63" transform="rotate(0 1400 590)"/><rect x="1337" y="75" width="126" height="220" rx="63" transform="rotate(45 1400 590)"/><rect x="1337" y="75" width="126" height="220" rx="63" transform="rotate(90 1400 590)"/><rect x="1337" y="75" width="126" height="220" rx="63" transform="rotate(135 1400 590)"/><rect x="1337" y="75" width="126" height="220" rx="63" transform="rotate(180 1400 590)"/><rect x="1337" y="75" width="126" height="220" rx="63" transform="rotate(225 1400 590)"/><rect x="1337" y="75" width="126" height="220" rx="63" transform="rotate(270 1400 590)"/><rect x="1337" y="75" width="126" height="220" rx="63" transform="rotate(315 1400 590)"/><circle cx="1400" cy="590" r="290"/></g><path fill="#fff" stroke="none" d="M550 925C570 690 740 532 940 532C1180 532 1345 690 1372 888C1600 865 1732 1010 1732 1180C1732 1350 1620 1460 1430 1460H520C340 1460 220 1350 220 1200C220 1050 340 900 550 925Z"/><g fill="#2563eb" stroke="none"><rect x="695" y="1024" width="155" height="232" rx="77"/><rect x="1043" y="1024" width="155" height="232" rx="77"/></g><g fill="#7fb0ff" stroke="none"><path d="M570 1595C610 1665 660 1700 660 1748A90 90 0 0 1 480 1748C480 1700 530 1665 570 1595Z"/><path d="M937 1595C977 1665 1027 1700 1027 1748A90 90 0 0 1 847 1748C847 1700 897 1665 937 1595Z"/><path d="M1304 1595C1344 1665 1394 1700 1394 1748A90 90 0 0 1 1214 1748C1214 1700 1264 1665 1304 1595Z"/></g></svg>CamesWeather</div><nav class="glass"><button id="find">Pilih kota</button><button id="set">Pengaturan</button></nav>
+          <div class="hero"><h1 id="city">Banjarmasin</h1><div id="temp">–</div><div id="cond"></div><span id="range"></span><small id="upd"></small><button id="back" hidden></button></div><p id="warn"></p><div id="chips"></div></header>
+          <div id="panel"><section class="glass"><h2>24 jam ke depan</h2><div id="hours"><div id="track"></div></div></section>
+          <section class="glass"><h2>Prakiraan harian</h2><div id="days"></div><button id="all">Lihat selengkapnya</button></section>
+          <section class="glass"><h2>Detail cuaca</h2><div id="grid" class="grid"></div></section>
+          <section class="glass"><h2>Kualitas udara</h2><div id="air"></div></section>
+          <section class="glass"><h2>Matahari</h2><div id="arc"></div></section></div>
+          </main>
+          <dialog id="dlg"></dialog><dialog id="tdlg"><div id="time"><div class="row"><b id="clock">Sekarang</b><button id="now">Sekarang</button></div><input id="hr" type="range" min="0" max="23.75" step=".25" aria-label="Pilih jam"></div></dialog>
+          <script>
+          const $=id=>document.getElementById(id);
+          /* nama: awan,gelap,hujan,salju,kabut,angin,petir,puting, warna kabut */
+          const W={'Cerah':[0],'Cerah Berawan':[.35],'Berawan':[.6,.15],'Mendung / Berawan Tebal':[.95,.45],
+          'Gerimis':[.85,.45,.25],'Hujan Ringan':[.85,.5,.4],'Hujan Sedang':[.9,.6,.65],'Hujan Lebat':[1,.75,1,0,.2,.5],
+          'Hujan Lokal / Sekejap':[.6,.3,.5],'Hujan Petir / Badai Petir':[1,.85,.9,0,.1,.6,1],'Hujan Es':[1,.6,.3,.7,0,.4],
+          'Hujan Beku':[.9,.5,.5,.15,.3],'Hujan Salju':[.8,.2,0,.6,.2],'Hujan Campur Salju':[.9,.4,.4,.4,.2],
+          'Kabut':[.6,.2,0,0,.85],'Kabut Tipis / Halimun':[.4,.1,0,0,.5],'Berasap':[.5,.3,0,0,.6,0,0,0,'555050'],
+          'Kabut Asap':[.5,.2,0,0,.7,0,0,0,'8a7a68'],'Udara Kabur':[.3,0,0,0,.45,0,0,0,'a8a290'],
+          'Debu Melayang':[.3,.1,0,0,.55,.3,0,0,'b08a58'],'Badai Pasir / Badai Debu':[.8,.3,0,0,.85,1,0,0,'a86b30'],
+          'Hujan Abu Vulkanik':[1,.6,0,.5,.6,.1,0,0,'45403e'],'Berangin':[.45,.1,0,0,0,.7],'Angin Kencang':[.7,.3,0,0,0,1],
+          'Puting Beliung':[1,.7,.2,0,.1,1,.4,1],'Siklon Tropis / Topan / Badai':[1,.85,1,0,.3,1,1],
+          'Badai Salju':[1,.35,0,1,.6,1],'Gelombang Panas':[0,0,0,0,.35,0,0,0,'e09050'],'Gelombang Dingin':[.3,0,0,.1,.3,.2,0,0,'a8c8e8']};
+          const code=c=>c==0?'Cerah':c<3?'Cerah Berawan':c==3?'Mendung / Berawan Tebal':c<50?'Kabut':c==56||c==57||c==66||c==67?'Hujan Beku':c<60?'Gerimis':c==61?'Hujan Ringan':c==63?'Hujan Sedang':c==65?'Hujan Lebat':c<80?'Hujan Salju':c<83?'Hujan Lokal / Sekejap':c<90?'Hujan Salju':c==95?'Hujan Petir / Badai Petir':'Hujan Es';
+          const P={sun:'M12 8a4 4 0 1 0 .01 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.500-1.5M17.5 6.500 19 5',moon:'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z',cloud:'M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.500 1.500A3.3 3.3 0 0 0 7 18z',rain:'M7 15h10a4 4 0 0 0 0-8 6 6 0 0 0-11.500 1.500A3.3 3.3 0 0 0 7 15zM8 18l-1 3M13 18l-1 3M18 18l-1 3',storm:'M7 15h10a4 4 0 0 0 0-8 6 6 0 0 0-11.500 1.500A3.3 3.3 0 0 0 7 15zM13 15l-3 4h4l-3 4',fog:'M4 8h13M7 12h13M3 16h14'};
+          const ico=(n,d=1)=>`<svg class="ic" viewBox="0 0 24 24"><path d="${P[/Petir/.test(n)?'storm':/Hujan|Gerimis/.test(n)?'rain':/Kabut/.test(n)?'fog':/Berawan|Mendung/.test(n)?'cloud':d?'sun':'moon']}"/></svg>`;
+
+          /* langit */
+          const cv=$('sky'),gl=cv.getContext('webgl');
+          let goal=[.85,.45,.25,0,0,0,0,0],cur=[...goal],tint=[.6,.65,.72],day=0,auto='Gerimis',pick='';
+          function setSky(n){const a=W[n];goal=[0,1,2,3,4,5,6,7].map(i=>a[i]||0);
+           tint=a[8]?a[8].match(/../g).map(x=>parseInt(x,16)/255):[.6,.65,.72];$('cond').textContent=n}
+          const fs=`precision highp float;uniform vec2 r;uniform float t,d,fl;uniform vec4 a,b;uniform vec3 tn,sm;
+          float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}
+          float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+          float m(vec2 p){float s=0.,k=.5;for(int i=0;i<3;i++){s+=k*n(p);p=p*2.03+7.1;k*=.5;}return s*1.1;}
+          void main(){vec2 u=gl_FragCoord.xy/r.y;float y=gl_FragCoord.y/r.y,asp=r.x/r.y;
+          /* tetesan di kaca */
+          vec2 g=u*vec2(16,9),id=floor(g);g.y+=t*.25*h(vec2(id.x,3));id=floor(g);vec2 f=fract(g)-.5-(vec2(h(id),h(id+5.))-.5)*.6;
+          float drop=smoothstep(.2,.05,length(f*vec2(1,.7)))*step(1.-a.z*.3,h(id+9.));u-=f*drop*.09;
+          vec3 c=mix(mix(vec3(.08,.13,.26),vec3(.62,.78,.92),d),mix(vec3(.01,.02,.06),vec3(.12,.34,.68),d),y);
+          vec2 sp=vec2(asp*(.08+.84*sm.x),.42+.38*sin(sm.x*3.1416));float sd=length(u-sp);
+          c=mix(c,vec3(1,.46,.2),sm.z*exp(-abs(y-.45)*4.)*.75);
+          c+=step(.997,h(floor(u*420.)))*(1.-d)*(1.-a.x)*(.5+.5*sin(t*2.+u.x*90.));
+          vec2 q=u*vec2(1.6,2.8)+vec2(t*(.02+b.y*.2),0);float k=m(q+n(q*1.7-t*.015));
+          float cl=smoothstep(.78-a.x*.62,1.-a.x*.4,k)*step(.01,a.x);
+          vec3 cc=mix(vec3(.13,.16,.23),vec3(.95,.96,.98),d)*(1.-a.y*.68)*(.55+.75*m(q*2.5+3.));
+          c=mix(c,cc,cl);c=mix(c,c*.6,a.y*.5);
+          float vis=1.-a.x*.6;
+          if(sm.y>.5)c+=mix(vec3(1,.93,.7),vec3(1,.55,.25),sm.z)*(smoothstep(.055,.048,sd)+.4*exp(-sd*7.))*vis;
+          else{float mn=smoothstep(.042,.037,sd)*smoothstep(.034,.042,length(u-sp-vec2(.022,.014)));c+=vec3(.86,.9,1)*(mn*(.75+.25*n(u*110.))+.12*exp(-sd*11.))*vis;}
+          /* daratan */
+          vec3 hz=mix(mix(vec3(.07,.1,.18),vec3(.6,.72,.84),d),cc,a.x*.6);
+          float gy=u.y*.72;
+          for(int i=0;i<3;i++){if(gy>.55)break;float z=float(i),X=u.x+z*7.3;
+          float top=.37-z*.075+(m(vec2(X*(2.+z),z*3.))-.5)*(.2-z*.05)+z*.012*n(vec2(X*55.,z))+step(1.5,z)*.025*n(vec2(X*22.,4.));
+          vec3 land=mix(vec3(.055,.1,.12),vec3(.16,.3,.17),d)*(.6+.8*m(u*vec2(30,55)+z*5.))*(1.-a.y*.4);
+          land=mix(land,hz,.6-z*.27);land=mix(land,vec3(.8,.85,.92)*(.3+.7*d),a.w*.65*(.4+.6*m(u*18.)));
+          c=mix(c,land,smoothstep(top+.003,top-.003,gy));}
+          float wl=.13+.006*sin(u.x*5.);
+          float hx=u.x*13.,hi=floor(hx),hf=fract(hx)-.5,on=step(.45,h(vec2(hi,8.))),base=wl+.012,ht=.022+.016*h(vec2(hi,2.));
+          float roof=base+ht+(.4-abs(hf))*.06;
+          float house=on*step(abs(hf),.4)*step(base,gy)*step(gy,roof)+on*step(abs(abs(hf)-.25),.035)*step(wl-.004,gy)*step(gy,base);
+          c=mix(c,vec3(.015,.025,.035)+d*vec3(.07,.05,.04),house);
+          c=mix(c,vec3(1,.72,.34),on*step(abs(abs(hf)-.16),.07)*step(abs(gy-base-ht*.5),.006)*(1.-d));
+          if(gy<wl){float rp=n(vec2(u.x*9.+sin(t*.6),gy*170.-t*(1.+b.y*4.)));
+          vec3 wa=hz*(.35+.3*rp)+vec3(.01,.03,.04);
+          wa+=mix(vec3(.5,.6,.8),vec3(1,.8,.5),d)*exp(-abs(u.x-sp.x+(rp-.5)*.12)*22.)*step(.55,rp)*(1.-a.x*.85);
+          c=wa+fl*.15;}
+          /* puting beliung */
+          float x=u.x-asp*.5-sin(y*5.+t*2.)*.05,w=.012+y*y*.17+.035*(n(vec2(y*14.-t*4.,t))-.5);
+          c=mix(c,vec3(.08,.08,.1),b.w*smoothstep(w,w*.3,abs(x))*(.6+.4*n(vec2(x*30.-t*9.,y*40.)))*smoothstep(.98,.6,y)*smoothstep(.1,.18,y));
+          c=mix(c,tn*(.25+.75*d),b.x*clamp(1.1-y*.6+.4*(m(u*3.+t*.08)-.5),0.,1.));
+          for(int i=0;i<2;i++){float z=float(i);
+          vec2 p=u*vec2(60.+z*35.,5.+z*2.);p.x+=u.y*(4.+b.y*25.);p.y+=t*(12.-z*2.);vec2 j=floor(p),e=fract(p);
+          c+=vec3(.55,.65,.8)*step(1.-a.z*.4,h(j+z))*smoothstep(.12,0.,abs(e.x-.5))*e.y*(1.-e.y)*.9;
+          vec2 v=u*(14.+z*12.);v+=vec2(t*(.3+b.y*5.)+sin(t+v.y)*.4,t*(1.2+b.y));
+          c=mix(c,vec3(.95),step(1.-a.w*.35,h(floor(v)+z))*smoothstep(.16,.04,length(fract(v)-.5))*.85);}
+          float bx=abs(u.x-asp*(.3+.4*h(vec2(floor(t*.4))))+(m(vec2(y*9.,floor(t*.4)))-.5)*.3);
+          c+=fl*(vec3(.25,.28,.4)+vec3(1)*smoothstep(.006,0.,bx)*smoothstep(.38,.5,y));
+          c+=drop*.07;gl_FragColor=vec4(c,1);}`;
+          let U;
+          if(gl){const P=gl.createProgram();[[35633,'attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}'],[35632,fs]].forEach(([y,s])=>{const o=gl.createShader(y);gl.shaderSource(o,s);gl.compileShader(o);gl.attachShader(P,o)});
+           gl.linkProgram(P);gl.useProgram(P);gl.bindBuffer(34962,gl.createBuffer());gl.bufferData(34962,new Float32Array([-1,-1,3,-1,-1,3]),35044);
+           gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,5126,false,0,0);U=n=>gl.getUniformLocation(P,n)}
+          const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+          let last=0,q=Math.min(devicePixelRatio,1.25),slow=0;function draw(ms){if(!gl)return;if(ms-last<32||scrollY>innerHeight*1.6){requestAnimationFrame(draw);return}slow=ms-last>55?slow+1:Math.max(0,slow-1);if(slow>25&&q>.7){q-=.15;slow=0}last=ms;const s=q,w=innerWidth*s|0,h=innerHeight*s|0,t=still?10:ms/1000%3600;
+           if(cv.width!=w||cv.height!=h){cv.width=w;cv.height=h;gl.viewport(0,0,w,h)}
+           cur=cur.map((v,i)=>v+(goal[i]-v)*.08);
+           const fl=!still&&cur[6]>.2&&Math.sin(t*2.5)>.6&&Math.sin(t*.9)>.5?Math.random()*cur[6]:0;
+           gl.uniform2f(U('r'),w,h);gl.uniform1f(U('t'),t);gl.uniform1f(U('d'),day);gl.uniform3fv(U('sm'),sun);gl.uniform1f(U('fl'),fl);
+           gl.uniform4fv(U('a'),cur.slice(0,4));gl.uniform4fv(U('b'),cur.slice(4));gl.uniform3fv(U('tn'),tint);
+           gl.drawArrays(4,0,3);requestAnimationFrame(draw)}
+          requestAnimationFrame(draw);
+
+          /* jam */
+          let lat=-3.3186,lon=114.5944,place='Banjarmasin',sun=[.5,1,0],J,AQ,now=12,sel=null,rise=6.2,down=18.5,t0=0,i0=0,off=false;
+          const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
+          const hh=x=>+x.slice(11,13)+x.slice(14,16)/60,R=v=>v==null?'-':Math.round(v),pad=n=>String(n).padStart(2,'0');
+          function apply(){const h=sel??now,up=h>=rise&&h<=down,cl=v=>Math.min(1,Math.max(0,v));
+           sun=[up?(h-rise)/(down-rise):((h-down+24)%24)/(24-down+rise),up?1:0,cl(1-Math.min(Math.abs(h-rise),Math.abs(h-down))/1.3)];
+           day=cl((h-rise+.6)/1.4)*cl((down+.6-h)/1.4);
+           $('clock').textContent=(sel==null?'Sekarang ':'Pukul ')+pad(h|0)+'.'+pad(Math.round(h%1*60));$('hr').value=h;
+           if(!J)return;const H=J.hourly,c=J.current,k=sel==null?i0:t0*24+(h|0),live=sel==null&&!off;
+           auto=code(live?c.weather_code:H.weather_code[k]);setSky(pick||auto);
+           const sim=[sel==null?'':'jam '+pad(h|0)+'.00',pick?'cuaca '+pick:''].filter(Boolean);$('back').hidden=!sim.length;$('back').textContent='Simulasi '+sim.join(', ')+'. Kembali ke asli';
+           $('temp').textContent=R(live?c.temperature_2m:H.temperature_2m[k])+'°'}
+          $('hr').oninput=e=>{sel=+e.target.value;apply()};$('now').onclick=()=>{sel=null;apply()};
+
+          $('back').onclick=()=>{sel=null;pick='';apply()};
+
+          /* data */
+          const level=(v,l,n)=>v==null?'-':n[l.filter(x=>v>x).length];
+          function render(){const c=J.current,H=J.hourly,D=J.daily;
+           const local=new Date(Date.now()+J.utc_offset_seconds*1000).toISOString().slice(0,16);
+           t0=Math.max(0,D.time.indexOf(local.slice(0,10)));if(D.time.indexOf(local.slice(0,10))<0)t0=D.time.length-1;
+           i0=t0*24+(+local.slice(11,13));now=hh(local);rise=hh(D.sunrise[t0]);down=hh(D.sunset[t0]);apply();
+           const v=k=>off?H[k][i0]:c[k],temp=R(v('temperature_2m'));
+           $('range').textContent=`${R(D.temperature_2m_min[t0])}° sampai ${R(D.temperature_2m_max[t0])}°, terasa seperti ${R(v('apparent_temperature'))}°`;
+           const st=H.weather_code.slice(i0,i0+48).findIndex(x=>x>=95),at=H.time[i0+st];
+           $('warn').textContent=st<0?'':`Badai petir diprakirakan ${at.slice(8,10)}/${at.slice(5,7)} pukul ${at.slice(11)}. Pantau peringatan resmi BMKG.`;
+           $('chips').innerHTML=[['Hujan',(D.precipitation_probability_max[t0]??0)+'%'],['Angin',R(v('wind_speed_10m'))+' km/j'],['Lembap',R(v('relative_humidity_2m'))+'%']].map(([l,x])=>`<div class="glass"><small>${l}</small>${x}</div>`).join('');
+           const T=H.temperature_2m.slice(i0,i0+24),lo=Math.min(...T),rg=Math.max(...T)-lo||1,y=x=>30+(1-(x-lo)/rg)*34,pts=T.map((x,k)=>k*58+29+','+y(x)).join(' ');
+           $('track').innerHTML=T.map((x,k)=>`<div class="h"><b><span style="top:${y(x)-30}px">${R(x)}°</span></b>${ico(code(H.weather_code[i0+k]),H.is_day[i0+k])}<div>${k?H.time[i0+k].slice(11):'Kini'}</div><small>${H.precipitation_probability[i0+k]??0}%</small></div>`).join('')+
+           `<svg width="1392" height="80" style="top:0"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="30" x2="0" y2="64"><stop stop-color="#ffc861"/><stop offset="1" stop-color="#4fd6b0"/></linearGradient></defs><polyline style="stroke:url(#g);stroke-width:3" points="${pts}"/><circle cx="29" cy="${y(T[0])}" r="6" style="fill:#fff;stroke:#ffc861;stroke-width:3"/></svg>`;
+           const min=Math.min(...D.temperature_2m_min),span=Math.max(...D.temperature_2m_max)-min||1;
+           $('days').innerHTML=D.time.map((d,k)=>{const a=D.temperature_2m_min[k],b=D.temperature_2m_max[k],n=k-t0;return `<div class="d${n<0?' old':n>6?' more':''}"><span>${n==-1?'Kemarin':n==0?'Hari ini':n==1?'Besok':new Date(d+'T12:00').toLocaleDateString('id',{weekday:'short'})}<small>${d.slice(8)}/${d.slice(5,7)}</small></span>${ico(code(D.weather_code[k]))}<small class="p">${D.precipitation_probability_max[k]??0}%</small><span>${R(a)}°</span><div class="bar"><i style="left:${(a-min)/span*100}%;width:${(b-a)/span*100}%"></i></div><span>${R(b)}°</span></div>`}).join('');
+           const vis=v('visibility'),uv=D.uv_index_max[t0],wd=v('wind_direction_10m'),dir=['U','TL','T','TG','S','BD','B','BL'][Math.round(wd/45)%8]||'';
+           $('grid').innerHTML=[['Terasa seperti',R(v('apparent_temperature'))+'°C'],['Angin '+dir,R(v('wind_speed_10m'))+' km/j'],['Hembusan',R(v('wind_gusts_10m'))+' km/j'],['Kelembapan',R(v('relative_humidity_2m'))+'%'],['Titik embun',R(v('dew_point_2m'))+'°C'],['UV '+level(uv,[2,5,7,10],['rendah','sedang','tinggi','sangat tinggi','ekstrem']),R(uv)],['Jarak pandang',R(vis/1000)+' km'],['Tekanan',R(v('surface_pressure'))+' hPa'],['Tutupan awan',R(v('cloud_cover'))+'%'],['Peluang hujan',(H.precipitation_probability[i0]??0)+'%'],['Curah hujan hari ini',(D.precipitation_sum[t0]??0)+' mm']].map(([l,x])=>`<div><small>${l}</small>${x}</div>`).join('');
+           const q=AQ||{},a=q.us_aqi;
+           $('air').innerHTML=`<b class="big">${a??'-'}</b> ${level(a,[50,100,150,200,300],['Baik','Sedang','Kurang sehat bagi kelompok sensitif','Tidak sehat','Sangat tidak sehat','Berbahaya'])}<div class="aqi"><i style="left:${Math.min(100,(a||0)/3)}%"></i></div><div class="grid">`+[['PM2.5','pm2_5'],['PM10','pm10'],['CO','carbon_monoxide'],['SO₂','sulphur_dioxide'],['NO₂','nitrogen_dioxide'],['Ozon','ozone']].map(([l,k])=>`<div><small>${l} µg/m³</small>${R(q[k])}</div>`).join('')+'</div>';
+           const p=Math.min(1,Math.max(0,(now-rise)/(down-rise))),g=Math.PI*(1-p);
+           $('arc').innerHTML=`<svg width="100%" viewBox="0 0 200 100"><path d="M20 90A80 80 0 0 1 180 90" stroke-dasharray="3 6"/><path d="M0 90h200" opacity=".3"/>${p>0&&p<1?`<circle cx="${100+80*Math.cos(g)}" cy="${90-80*Math.sin(g)}" r="7" fill="#ffc861" stroke="none"/>`:''}</svg><div class="row"><span>Terbit ${D.sunrise[t0].slice(11)}</span><span>Terbenam ${D.sunset[t0].slice(11)}</span></div>`;
+          }
+          const get=u=>{const c=new AbortController();setTimeout(()=>c.abort(),12000);return fetch(u,{signal:c.signal}).then(r=>{if(!r.ok)throw 0;return r.json()})};
+          const vars='temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,cloud_cover,visibility,is_day';
+          function show(s,isOff){J=s.j;AQ=s.aq;off=isOff;const d=new Date(s.at);$('city').textContent=place;
+           $('upd').textContent=(isOff?'Offline, data tersimpan ':'Diperbarui ')+d.toLocaleString('id',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});render()}
+          async function load(){const key=`wx:${(+lat).toFixed(3)},${(+lon).toFixed(3)}`,old=store(key);store('last',[lat,lon,place]);
+           if(old)show(old,true);else{J=null;$('city').textContent=place;$('temp').textContent='–';['chips','range','warn','track','days','grid','air','arc'].forEach(x=>$(x).innerHTML='');$('upd').textContent='Memuat…'}
+           try{const j=await get(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&past_days=1&forecast_days=14&current=${vars}&hourly=${vars},precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max,precipitation_sum`);
+            let aq=old&&old.aq;try{aq=(await get(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,pm2_5,pm10,carbon_monoxide,sulphur_dioxide,nitrogen_dioxide,ozone`)).current}catch(e){}
+            if(key!==`wx:${(+lat).toFixed(3)},${(+lon).toFixed(3)}`)return;const s={j,aq,at:Date.now()};store(key,s);show(s,false)
+           }catch(e){if(!old)$('upd').textContent='Belum ada data tersimpan. Sambungkan internet sekali dulu.'}}
+
+          $('all').onclick=()=>{const o=$('days').classList.toggle('open');$('all').textContent=o?'Tampilkan lebih sedikit':'Lihat selengkapnya'};
+
+          /* menu */
+          function sheet(list,on,pickIt){const d=$('dlg');d.innerHTML='';list.forEach(([k,l])=>{const b=document.createElement('button');b.textContent=l;if(k===on)b.className='on';b.onclick=()=>{d.close();pickIt(k)};d.append(b)});d.showModal()}
+          for(const d of [$('dlg'),$('tdlg')])d.onclick=e=>{if(e.target===d)d.close()};
+          const menuW=()=>sheet([['','Ikuti kondisi cuaca'],...Object.keys(W).map(k=>[k,k])],pick,k=>{pick=k;setSky(k||auto);apply();scrollTo({top:0,behavior:'smooth'})});
+          let glass=store('glass')||'frozen';document.body.dataset.g=glass;
+          const menuG=()=>sheet([['clear','Kaca Clear'],['tinted','Kaca Tinted'],['solid','Solid'],['liquid','Liquid Glass'],['frozen','Frozen Glass']],glass,k=>{glass=document.body.dataset.g=k;store('glass',k)});
+          $('set').onclick=()=>sheet([['t','Pilih jam'],['w','Cuaca'],['g','Efek kaca'],['r','Perbarui data']],'',k=>k=='t'?$('tdlg').showModal():k=='w'?menuW():k=='g'?menuG():load());
+          $('find').onclick=()=>{const d=$('dlg');d.innerHTML='<h2>Pilih kota</h2><form><input placeholder="Cari cuaca kota" required><button>Cari</button></form><div></div><h2>Tersimpan</h2><div></div>';
+           const [o,saved]=d.querySelectorAll('div'),cities=store('cities')||[[-3.3186,114.5944,'Banjarmasin']];
+           const add=(c,label,box=o)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{d.close();[lat,lon,place]=c;sel=null;store('cities',[c,...cities.filter(x=>x[2]!==c[2])].slice(0,8));load()};box.append(b)};
+           cities.forEach(c=>{const s=store(`wx:${(+c[0]).toFixed(3)},${(+c[1]).toFixed(3)}`);add(c,c[2]+(s?`  ${R(s.j.current.temperature_2m)}°`:''),saved)});
+           d.querySelector('form').onsubmit=async e=>{e.preventDefault();o.textContent='Mencari…';
+            try{const r=(await get('https://geocoding-api.open-meteo.com/v1/search?count=6&language=id&name='+encodeURIComponent(d.querySelector('input').value))).results||[];
+            o.textContent=r.length?'':'Kota tidak ditemukan.';r.forEach(c=>add([c.latitude,c.longitude,c.name],[c.name,c.admin1,c.country].filter(Boolean).join(', ')))}
+            catch(x){o.textContent='Tidak ada internet. Pilih kota di daftar Tersimpan.'}};d.showModal()};
+          [lat,lon,place]=store('last')||[lat,lon,place];
+          setSky(auto);apply();load();setInterval(load,6e5);addEventListener('online',load);
+          </script></body></html>
+          CAMES_EOF
+          mkdir -p app/src/main/res/drawable-nodpi
+          base64 -d > app/src/main/res/drawable-nodpi/ic_launcher.jpg <<'CAMES_EOF'
+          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
+          CAMES_EOF
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CamesWeather-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
