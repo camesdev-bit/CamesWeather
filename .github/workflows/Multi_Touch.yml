@@ -1,0 +1,347 @@
+name: Build Bola Sentuh
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Tulis proyek
+        run: |
+          mkdir -p app/src/main/java/com/bola app/src/main/res/xml app/src/main/res/values
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.bola'
+            compileSdk 34
+            defaultConfig { applicationId 'com.bola'; minSdk 28; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+
+          cat > app/src/main/res/values/s.xml <<'EOF'
+          <resources><string name="app_name">Bola Sentuh</string><color name="biru">#2563EB</color></resources>
+          EOF
+
+          mkdir -p app/src/main/res/drawable
+
+          cat > app/src/main/res/drawable/depan.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#A61C1F24" android:pathData="M27,54a27,27 0 1,0 54,0a27,27 0 1,0 -54,0"/>
+            <path android:fillColor="#808E939A" android:pathData="M35,54a19,19 0 1,0 38,0a19,19 0 1,0 -38,0"/>
+            <path android:fillColor="#BBB4B8BE" android:pathData="M39,54a15,15 0 1,0 30,0a15,15 0 1,0 -30,0"/>
+            <path android:fillColor="#FFD9DCE0" android:pathData="M43,54a11,11 0 1,0 22,0a11,11 0 1,0 -22,0"/>
+          </vector>
+          EOF
+
+          cat > app/src/main/res/drawable/ikon.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/biru"/>
+            <foreground android:drawable="@drawable/depan"/>
+          </adaptive-icon>
+          EOF
+
+          cat > app/src/main/res/xml/a.xml <<'EOF'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+            android:accessibilityFeedbackType="feedbackGeneric" android:canRetrieveWindowContent="false"/>
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+            <queries><intent>
+              <action android:name="android.intent.action.MAIN"/>
+              <category android:name="android.intent.category.LAUNCHER"/>
+            </intent></queries>
+            <application android:label="@string/app_name" android:icon="@drawable/ikon">
+              <activity android:name=".Main" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".Bola" android:exported="true"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+                <meta-data android:name="android.accessibilityservice" android:resource="@xml/a"/>
+              </service>
+            </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/bola/Main.java <<'EOF'
+          package com.bola;
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.ResolveInfo;
+          import android.os.Bundle;
+          import android.net.Uri;
+          import android.provider.Settings;
+          import android.widget.*;
+          import java.util.*;
+
+          public class Main extends Activity {
+            LinearLayout l;
+            void tombol(String t, Runnable r) {
+              Button b = new Button(this); b.setText(t); b.setOnClickListener(v -> r.run()); l.addView(b);
+            }
+            protected void onCreate(Bundle s) {
+              super.onCreate(s);
+              SharedPreferences p = getSharedPreferences("p", 0);
+              l = new LinearLayout(this); l.setOrientation(1); l.setPadding(48, 120, 48, 48);
+              tombol("1. Aktifkan Bola (Aksesibilitas)", () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+              tombol("2. Izinkan atur kecerahan", () -> startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName()))));
+              tombol("Pilih shortcut (maks 3)", this::pilih);
+              TextView t = new TextView(this); t.setText("Ukuran bola"); l.addView(t);
+              SeekBar sb = new SeekBar(this); sb.setMax(50); sb.setProgress(p.getInt("ukuran", 58) - 40);
+              sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(SeekBar a, int v, boolean u) { p.edit().putInt("ukuran", v + 40).apply(); }
+                public void onStartTrackingTouch(SeekBar a) {}
+                public void onStopTrackingTouch(SeekBar a) {}
+              });
+              l.addView(sb); setContentView(l);
+            }
+            void pilih() {
+              SharedPreferences p = getSharedPreferences("p", 0);
+              List<ResolveInfo> apps = getPackageManager().queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
+              apps.sort(Comparator.comparing(a -> a.loadLabel(getPackageManager()).toString().toLowerCase()));
+              String[] nama = new String[apps.size()];
+              boolean[] cek = new boolean[apps.size()];
+              Set<String> pilih = new HashSet<>(p.getStringSet("apps", new HashSet<>()));
+              for (int i = 0; i < nama.length; i++) {
+                nama[i] = apps.get(i).loadLabel(getPackageManager()).toString();
+                cek[i] = pilih.contains(apps.get(i).activityInfo.packageName);
+              }
+              new AlertDialog.Builder(this).setTitle("Maksimal 3").setMultiChoiceItems(nama, cek, (d, i, on) -> {
+                String k = apps.get(i).activityInfo.packageName;
+                if (!on) pilih.remove(k);
+                else if (pilih.size() < 3) pilih.add(k);
+                else { ((AlertDialog) d).getListView().setItemChecked(i, false); cek[i] = false; }
+              }).setPositiveButton("Simpan", (d, w) -> p.edit().putStringSet("apps", pilih).apply()).show();
+            }
+          }
+          EOF
+
+          cat > app/src/main/java/com/bola/Bola.java <<'EOF'
+          package com.bola;
+          import android.accessibilityservice.AccessibilityService;
+          import android.content.*;
+          import android.content.res.Configuration;
+          import android.graphics.*;
+          import android.graphics.drawable.*;
+          import android.media.AudioManager;
+          import android.os.*;
+          import android.provider.Settings;
+          import android.view.*;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.widget.*;
+          import java.util.*;
+
+          public class Bola extends AccessibilityService {
+            WindowManager wm; SharedPreferences p; AudioManager am;
+            View bola; FrameLayout menu; TextView info;
+            WindowManager.LayoutParams lp;
+            Handler h = new Handler(Looper.getMainLooper());
+            float fx = 0, fy = .4f, sx, sy; int ax, ay, mode; boolean tahan; long ketuk;
+            SharedPreferences.OnSharedPreferenceChangeListener ubah = (a, k) -> { if (k.equals("ukuran")) taruh(); };
+            Runnable redup = () -> bola.setAlpha(.3f);
+            Runnable lama = () -> { tahan = true; bola.performHapticFeedback(0); tutup(); solid(); bola.setScaleX(.8f); bola.setScaleY(.8f); tulis("Samping: cahaya\nBawah: suara"); };
+            Runnable hapus = () -> { if (info != null) wm.removeView(info); info = null; };
+
+            int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density); }
+            int lebar() { return getResources().getDisplayMetrics().widthPixels; }
+            int tinggi() { return getResources().getDisplayMetrics().heightPixels; }
+            WindowManager.LayoutParams param(int w, int t) {
+              WindowManager.LayoutParams a = new WindowManager.LayoutParams(w, t,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, 8 | 256 | 512, PixelFormat.TRANSLUCENT);
+              a.gravity = Gravity.TOP | Gravity.LEFT; a.layoutInDisplayCutoutMode = 1; return a;
+            }
+            protected void onServiceConnected() {
+              wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+              am = (AudioManager) getSystemService(AUDIO_SERVICE);
+              p = getSharedPreferences("p", 0); p.registerOnSharedPreferenceChangeListener(ubah);
+              bola = new View(this) {
+                protected void onDraw(Canvas c) {
+                  float r = getWidth() / 2f; Paint q = new Paint(1);
+                  q.setColor(0xA61C1F24); c.drawCircle(r, r, r - 1, q);
+                  q.setColor(0x808E939A); c.drawCircle(r, r, r * .71f, q);
+                  q.setColor(0xBBB4B8BE); c.drawCircle(r, r, r * .55f, q);
+                  q.setColor(0xFFD9DCE0); c.drawCircle(r, r, r * .41f, q);
+                  q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(dp(1)); q.setColor(0x26FFFFFF);
+                  c.drawCircle(r, r, r - dp(1), q);
+                }
+              };
+              lp = param(1, 1); wm.addView(bola, lp); bola.setOnTouchListener(this::sentuh); taruh(); santai();
+            }
+            void taruh() {
+              int u = dp(p.getInt("ukuran", 58)); lp.width = lp.height = u;
+              lp.x = (int) (fx * (lebar() - u)); lp.y = (int) (fy * (tinggi() - u));
+              wm.updateViewLayout(bola, lp);
+            }
+            public void onConfigurationChanged(Configuration c) { tutup(); taruh(); }
+            void solid() { h.removeCallbacks(redup); bola.setAlpha(p.getBoolean("bening", false) ? .3f : 1); }
+            void santai() { solid(); h.postDelayed(redup, 4000); }
+            void tulis(String s) {
+              if (info == null) {
+                info = new TextView(this); info.setTextColor(Color.WHITE); info.setTextSize(22);
+                info.setGravity(17); info.setShadowLayer(8, 0, 0, Color.BLACK);
+                WindowManager.LayoutParams a = param(-2, -2); a.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                a.y = dp(40); a.flags |= 16; wm.addView(info, a);
+              }
+              info.setText(s); h.removeCallbacks(hapus); h.postDelayed(hapus, 1200);
+            }
+            int volume() { return am.getStreamVolume(3) * 100 / am.getStreamMaxVolume(3); }
+            int terang() { return Settings.System.getInt(getContentResolver(), "screen_brightness", 128) * 100 / 255; }
+
+            boolean sentuh(View v, MotionEvent e) {
+              float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
+              int a = e.getActionMasked();
+              if (a == MotionEvent.ACTION_DOWN) {
+                sx = e.getRawX(); sy = e.getRawY(); ax = lp.x; ay = lp.y; mode = 0; tahan = false;
+                h.postDelayed(lama, 250);
+              } else if (a == MotionEvent.ACTION_MOVE) {
+                if (mode == 0) {
+                  if (Math.hypot(dx, dy) < dp(tahan ? 16 : 12)) return true;
+                  h.removeCallbacks(lama); tutup();
+                  mode = !tahan ? 1 : Math.abs(dx) > Math.abs(dy) ? 2 : 3;
+                }
+                if (mode == 1) {
+                  int u = lp.width;
+                  fx = Math.max(0, Math.min(1, (ax + dx) / (lebar() - u)));
+                  fy = Math.max(0, Math.min(1, (ay + dy) / (tinggi() - u)));
+                  taruh();
+                } else if (mode == 2) {
+                  int n = persen(dx, dx > 0 ? lebar() - sx : sx, 180);
+                  if (Settings.System.canWrite(this)) {
+                    Settings.System.putInt(getContentResolver(), "screen_brightness_mode", 0);
+                    Settings.System.putInt(getContentResolver(), "screen_brightness", Math.max(1, n * 255 / 100));
+                    tulis("Cahaya " + n + "%");
+                  } else tulis("Izinkan kecerahan di aplikasi");
+                } else {
+                  int n = persen(dy, dy > 0 ? tinggi() - sy : sy, 220);
+                  am.setStreamVolume(3, Math.round(n * am.getStreamMaxVolume(3) / 100f), 0);
+                  tulis("Suara " + n + "%");
+                }
+              } else {
+                h.removeCallbacks(lama); bola.setScaleX(1); bola.setScaleY(1);
+                boolean dua = false;
+                if (a == MotionEvent.ACTION_UP && mode == 0 && !tahan) {
+                  long kini = SystemClock.uptimeMillis();
+                  if (menu != null) tutup();
+                  else if (kini - ketuk < 350) { dua = true; utama(); }
+                  ketuk = dua ? 0 : kini;
+                }
+                if (dua || tahan) santai();
+              }
+              return true;
+            }
+
+            // 0% di bola; 100% selalu terjangkau walau ruang geser sempit
+            int persen(float d, float ruang, int maks) {
+              float jarak = Math.max(dp(90), Math.min(dp(maks), ruang)) - dp(26);
+              return (int) Math.max(0, Math.min(100, (Math.abs(d) - dp(16)) * 100 / jarak));
+            }
+
+            class Ikon extends View {
+              String jenis, teks; Paint q = new Paint(1);
+              Ikon(String j, String t) { super(Bola.this); jenis = j; teks = t; }
+              protected void onDraw(Canvas c) {
+                float s = getWidth() / 60f; c.scale(s, s);
+                q.setColor(Color.WHITE); q.setShadowLayer(4, 0, 0, Color.BLACK);
+                q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(2.5f);
+                if (jenis.equals("vol")) {
+                  c.drawRect(17, 14, 24, 26, q); c.drawLine(24, 14, 33, 7, q); c.drawLine(33, 7, 33, 33, q);
+                  c.drawLine(33, 33, 24, 26, q); c.drawArc(30, 12, 44, 28, -50, 100, false, q);
+                } else if (jenis.equals("cahaya")) {
+                  c.drawCircle(30, 20, 7, q);
+                  for (int i = 0; i < 8; i++) { c.drawLine(30, 5, 30, 9, q); c.rotate(45, 30, 20); }
+                } else if (jenis.equals("pintas")) {
+                  for (int x = 18; x <= 32; x += 14) for (int y = 8; y <= 22; y += 14) c.drawRoundRect(x, y, x + 10, y + 10, 3, 3, q);
+                } else if (jenis.equals("kunci")) {
+                  c.drawRoundRect(19, 18, 41, 34, 4, 4, q); c.drawArc(23, 7, 37, 27, 180, 180, false, q);
+                } else if (jenis.equals("bening")) {
+                  c.drawCircle(30, 20, 13, q); q.setStyle(Paint.Style.FILL); c.drawArc(17, 7, 43, 33, 90, 180, true, q);
+                } else { c.drawLine(18, 20, 42, 20, q); c.drawLine(18, 20, 27, 11, q); c.drawLine(18, 20, 27, 29, q); }
+                q.setStyle(Paint.Style.FILL); q.setTextSize(11); q.setTextAlign(Paint.Align.CENTER);
+                c.drawText(teks, 30, 50, q);
+              }
+            }
+
+            void tutup() { if (menu != null) wm.removeView(menu); menu = null; }
+
+            // Bola tidak pernah dipindah: cari arah menu yang muat
+            void buka(List<View> isi, List<Runnable> aksi) {
+              tutup(); menu = new FrameLayout(this);
+              menu.setOnClickListener(v -> tutup());
+              int n = isi.size(), b = dp(60);
+              float cx = lp.x + lp.width / 2f, cy = lp.y + lp.height / 2f;
+              float[][] pos = new float[n][2];
+              int m = dp(30);
+              for (double r = lp.width / 2.0 + dp(60); r < dp(400); r += dp(6)) {
+                int awal = 0, panjang = 0, run = 0;
+                for (int a = 0; a < 720; a++) {
+                  double px = cx + r * Math.cos(Math.toRadians(a)), py = cy + r * Math.sin(Math.toRadians(a));
+                  run = px >= m && py >= m && px <= lebar() - m && py <= tinggi() - m ? run + 1 : 0;
+                  if (run > panjang) { panjang = run; awal = a - run + 1; }
+                }
+                if (panjang == 0) continue;
+                boolean penuh = panjang >= 360;
+                double busur = Math.min(panjang - 1, 180), step = penuh ? 360.0 / n : busur / Math.max(1, n - 1);
+                if (n > 1 && 2 * r * Math.sin(Math.toRadians(step / 2)) < dp(62)) continue;
+                double mulai = penuh ? -90 : awal + (panjang - 1 - busur) / 2;
+                for (int i = 0; i < n; i++) {
+                  double s = Math.toRadians(mulai + i * step);
+                  pos[i][0] = (float) (cx + r * Math.cos(s)) - m;
+                  pos[i][1] = (float) (cy + r * Math.sin(s)) - m;
+                }
+                break;
+              }
+              for (int i = 0; i < n; i++) {
+                View v = isi.get(i); Runnable r = aksi.get(i);
+                v.setOnClickListener(x -> r.run());
+                menu.addView(v, new FrameLayout.LayoutParams(b, b));
+                v.setX(pos[i][0]); v.setY(pos[i][1]);
+              }
+              wm.addView(menu, param(-1, -1));
+              wm.removeView(bola); wm.addView(bola, lp);
+            }
+            void utama() {
+              boolean bening = p.getBoolean("bening", false);
+              buka(Arrays.asList(new Ikon("vol", volume() + "%"), new Ikon("cahaya", terang() + "%"),
+                  new Ikon("pintas", "Shortcut"), new Ikon("kunci", "Kunci"), new Ikon("bening", bening ? "Solid" : "Transparan")),
+                Arrays.asList(() -> tulis("Suara " + volume() + "%"), () -> tulis("Cahaya " + terang() + "%"),
+                  this::pintasan, () -> { tutup(); performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN); },
+                  () -> { p.edit().putBoolean("bening", !bening).apply(); tutup(); santai(); }));
+            }
+            void pintasan() {
+              List<View> isi = new ArrayList<>(); List<Runnable> aksi = new ArrayList<>();
+              for (String k : p.getStringSet("apps", new HashSet<>())) {
+                Intent i = getPackageManager().getLaunchIntentForPackage(k);
+                if (i == null) continue;
+                ImageView g = new ImageView(this);
+                try { g.setImageDrawable(getPackageManager().getApplicationIcon(k)); } catch (Exception e) { continue; }
+                g.setPadding(dp(8), dp(8), dp(8), dp(8)); isi.add(g);
+                aksi.add(() -> { tutup(); startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); });
+              }
+              isi.add(new Ikon("balik", "Kembali")); aksi.add(this::utama);
+              if (isi.size() == 1) { tulis("Pilih shortcut di aplikasi"); return; }
+              buka(isi, aksi);
+            }
+            public void onAccessibilityEvent(AccessibilityEvent e) {}
+            public void onInterrupt() {}
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BolaSentuh-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
