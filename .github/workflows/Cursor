@@ -1,0 +1,373 @@
+name: Cursor
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Buat proyek
+        run: |
+          P=app/src/main
+          J=$P/java/com/dilayarku/cursor
+          mkdir -p $J $P/res/xml $P/res/drawable
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "Dilayarku"
+          include ':app'
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'com.dilayarku.cursor'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.dilayarku.cursor'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > $P/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Dilayarku" android:icon="@drawable/ic">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".PadService" android:exported="true"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                <intent-filter>
+                  <action android:name="android.accessibilityservice.AccessibilityService"/>
+                </intent-filter>
+                <meta-data android:name="android.accessibilityservice" android:resource="@xml/pad"/>
+              </service>
+            </application>
+          </manifest>
+          EOF
+
+          cat > $P/res/xml/pad.xml <<'EOF'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagRequestFilterKeyEvents"
+              android:canRequestFilterKeyEvents="true"
+              android:canPerformGestures="true"/>
+          EOF
+
+          cat > $P/res/drawable/ic.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp" android:height="48dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+            <path android:fillColor="#14213D" android:pathData="M0,0h24v24h-24z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M7,4v15l4,-3.5 2.5,5 3,-1.5 -2.5,-4.8 5,-0.4z"/>
+          </vector>
+          EOF
+
+          cat > $J/PadService.java <<'EOF'
+          package com.dilayarku.cursor;
+
+          import android.accessibilityservice.*;
+          import android.content.Context;
+          import android.content.res.Configuration;
+          import android.graphics.*;
+          import android.media.AudioManager;
+          import android.os.*;
+          import android.view.*;
+          import android.view.accessibility.AccessibilityEvent;
+
+          public class PadService extends AccessibilityService {
+              static PadService live;
+              WindowManager wm;
+              View pad, cursor;
+              WindowManager.LayoutParams padLp, curLp;
+              final Handler h = new Handler(Looper.getMainLooper());
+              float x, y, lastX, lastY, downX, downY, sumX, sumY, d;
+              int w = 1, ht = 1, fingers;
+              boolean moved, held, valid, busy, volUsed;
+
+              @Override protected void onServiceConnected() {
+                  live = this;
+                  wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+                  d = getResources().getDisplayMetrics().density;
+                  measure();
+                  x = w / 2f; y = ht / 2f;
+              }
+
+              void measure() {
+                  Point p = new Point();
+                  wm.getDefaultDisplay().getRealSize(p);
+                  w = p.x; ht = p.y;
+              }
+
+              WindowManager.LayoutParams params(int width, int height, int extra) {
+                  WindowManager.LayoutParams l = new WindowManager.LayoutParams(width, height,
+                      WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                      | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                      | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | extra,
+                      PixelFormat.TRANSLUCENT);
+                  l.gravity = Gravity.TOP | Gravity.LEFT;
+                  if (Build.VERSION.SDK_INT >= 28) l.layoutInDisplayCutoutMode =
+                      Build.VERSION.SDK_INT >= 30 ? 3 : 1;
+                  if (Build.VERSION.SDK_INT >= 30) l.setFitInsetsTypes(0);
+                  return l;
+              }
+
+              boolean active() { return pad != null; }
+
+              void toggle() {
+                  if (active()) {
+                      h.removeCallbacks(longPress);
+                      wm.removeView(pad); wm.removeView(cursor);
+                      pad = null; cursor = null; busy = false;
+                      return;
+                  }
+                  measure();
+                  pad = new View(this) {
+                      final Paint p = new Paint(1);
+                      @Override protected void onDraw(Canvas c) {
+                          float cx = getWidth() - 40 * d, cy = 56 * d;
+                          p.setColor(0x9914213D); c.drawCircle(cx, cy, 20 * d, p);
+                          p.setColor(Color.WHITE); p.setStrokeWidth(2 * d);
+                          float r = 6 * d;
+                          c.drawLine(cx - r, cy - r, cx + r, cy + r, p);
+                          c.drawLine(cx + r, cy - r, cx - r, cy + r, p);
+                      }
+                      @Override public boolean onTouchEvent(MotionEvent e) { touch(e); return true; }
+                  };
+                  cursor = new View(this) {
+                      final Paint p = new Paint(1);
+                      @Override protected void onDraw(Canvas c) {
+                          Path a = new Path();
+                          float[] q = {0,0, 0,22, 5.5f,17, 9,25, 13.5f,23, 10,15.5f, 17,15};
+                          a.moveTo(0, 0);
+                          for (int i = 2; i < q.length; i += 2) a.lineTo(q[i] * d, q[i+1] * d);
+                          a.close();
+                          p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE); c.drawPath(a, p);
+                          p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.6f * d);
+                          p.setColor(0xFF14213D); c.drawPath(a, p);
+                      }
+                  };
+                  padLp = params(-1, -1, 0);
+                  curLp = params((int)(20 * d), (int)(28 * d),
+                      WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+                  wm.addView(pad, padLp);
+                  wm.addView(cursor, curLp);
+                  place();
+              }
+
+              void place() {
+                  x = Math.max(0, Math.min(w - 1, x));
+                  y = Math.max(0, Math.min(ht - 1, y));
+                  if (cursor == null) return;
+                  curLp.x = (int) x; curLp.y = (int) y;
+                  wm.updateViewLayout(cursor, curLp);
+              }
+
+              final Runnable longPress = () -> { held = true; press(700); };
+
+              void touch(MotionEvent e) {
+                  int action = e.getActionMasked(), n = e.getPointerCount();
+                  float ax = 0, ay = 0;
+                  for (int i = 0; i < n; i++) { ax += e.getX(i) / n; ay += e.getY(i) / n; }
+                  if (action == MotionEvent.ACTION_DOWN) {
+                      downX = lastX = ax; downY = lastY = ay;
+                      sumX = sumY = 0; fingers = 1; moved = held = false; valid = true;
+                      h.postDelayed(longPress, 550);
+                  } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                      fingers = Math.max(fingers, n); valid = false;
+                      h.removeCallbacks(longPress);
+                  } else if (action == MotionEvent.ACTION_POINTER_UP) {
+                      valid = false;
+                  } else if (action == MotionEvent.ACTION_MOVE) {
+                      if (!valid) { lastX = ax; lastY = ay; valid = true; return; }
+                      float dx = ax - lastX, dy = ay - lastY;
+                      lastX = ax; lastY = ay;
+                      sumX += dx; sumY += dy;
+                      if (!moved && (fingers > 1 ? Math.hypot(sumX, sumY) : Math.hypot(ax - downX, ay - downY)) > 8 * d) {
+                          moved = true; h.removeCallbacks(longPress);
+                      }
+                      if (fingers == 1 && moved && !held) {
+                          float speed = (float) Math.hypot(dx, dy) / d;
+                          float gain = getSharedPreferences("s", 0).getInt("speed", 14) / 10f
+                              * (1 + Math.min(speed, 30) / 20);
+                          x += dx * gain; y += dy * gain; place();
+                      }
+                  } else if (action == MotionEvent.ACTION_UP) {
+                      h.removeCallbacks(longPress);
+                      float ex = getResources().getDisplayMetrics().density;
+                      if (held) return;
+                      if (!moved) {
+                          if (fingers == 1 && downX > pad.getWidth() - 64 * ex && downY > 32 * ex && downY < 80 * ex) toggle();
+                          else if (fingers == 1) press(60);
+                          else performGlobalAction(fingers == 2 ? GLOBAL_ACTION_BACK : GLOBAL_ACTION_HOME);
+                      } else if (fingers == 2) {
+                          scroll(sumX * 1.8f, sumY * 1.8f);
+                      }
+                  } else if (action == MotionEvent.ACTION_CANCEL) {
+                      h.removeCallbacks(longPress);
+                  }
+              }
+
+              void press(long ms) {
+                  Path p = new Path(); p.moveTo(x, y);
+                  send(p, ms);
+              }
+
+              void scroll(float dx, float dy) {
+                  float sx = clamp(x - dx / 2, w), sy = clamp(y - dy / 2, ht);
+                  Path p = new Path(); p.moveTo(sx, sy);
+                  p.lineTo(clamp(sx + dx, w), clamp(sy + dy, ht));
+                  send(p, 250);
+              }
+
+              float clamp(float v, int max) { return Math.max(1, Math.min(max - 2, v)); }
+
+              void passThrough(boolean on) {
+                  busy = on;
+                  if (pad == null) return;
+                  if (on) padLp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                  else padLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                  wm.updateViewLayout(pad, padLp);
+              }
+
+              void send(Path p, long ms) {
+                  if (busy) return;
+                  passThrough(true);
+                  h.postDelayed(() -> {
+                      GestureDescription g = new GestureDescription.Builder()
+                          .addStroke(new GestureDescription.StrokeDescription(p, 0, ms)).build();
+                      boolean ok = dispatchGesture(g, new GestureResultCallback() {
+                          @Override public void onCompleted(GestureDescription gd) { passThrough(false); }
+                          @Override public void onCancelled(GestureDescription gd) { passThrough(false); }
+                      }, h);
+                      if (!ok) passThrough(false);
+                  }, 80);
+              }
+
+              final Runnable volHold = () -> { volUsed = true; toggle(); };
+
+              @Override protected boolean onKeyEvent(KeyEvent e) {
+                  if (e.getKeyCode() != KeyEvent.KEYCODE_VOLUME_DOWN) return false;
+                  if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                      if (e.getRepeatCount() == 0) { volUsed = false; h.postDelayed(volHold, 1000); }
+                  } else {
+                      h.removeCallbacks(volHold);
+                      if (!volUsed) ((AudioManager) getSystemService(Context.AUDIO_SERVICE))
+                          .adjustSuggestedStreamVolume(AudioManager.ADJUST_LOWER,
+                              AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI);
+                  }
+                  return true;
+              }
+
+              @Override public void onConfigurationChanged(Configuration c) {
+                  super.onConfigurationChanged(c);
+                  h.postDelayed(() -> {
+                      float rx = x / w, ry = y / ht;
+                      measure();
+                      x = rx * w; y = ry * ht;
+                      if (pad != null) { wm.updateViewLayout(pad, padLp); pad.invalidate(); }
+                      place();
+                  }, 250);
+              }
+
+              @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+              @Override public void onInterrupt() {}
+              @Override public boolean onUnbind(android.content.Intent i) {
+                  if (active()) toggle();
+                  live = null;
+                  return false;
+              }
+          }
+          EOF
+
+          cat > $J/MainActivity.java <<'EOF'
+          package com.dilayarku.cursor;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.*;
+
+          public class MainActivity extends Activity {
+              int dp(int v) { return (int)(v * getResources().getDisplayMetrics().density); }
+
+              TextView text(LinearLayout box, String s, int size, int color) {
+                  TextView t = new TextView(this);
+                  t.setText(s); t.setTextSize(size); t.setTextColor(color);
+                  t.setPadding(0, dp(8), 0, dp(12));
+                  box.addView(t);
+                  return t;
+              }
+
+              void button(LinearLayout box, String s, int bg, int fg, Runnable r) {
+                  Button b = new Button(this);
+                  b.setText(s); b.setAllCaps(false); b.setTextColor(fg); b.setTextSize(16);
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(bg); g.setCornerRadius(dp(14));
+                  b.setBackground(g);
+                  b.setOnClickListener(v -> r.run());
+                  LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, dp(56));
+                  l.topMargin = dp(12);
+                  box.addView(b, l);
+              }
+
+              @Override protected void onCreate(Bundle s) {
+                  super.onCreate(s);
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setPadding(dp(24), dp(56), dp(24), dp(32));
+                  text(box, "Dilayarku", 34, 0xFFFFFFFF);
+                  text(box, "Layarmu jadi touchpad.", 16, 0xFFAFC3E8);
+                  text(box, "Geser 1 jari: gerakkan kursor\nKetuk: klik\nTahan: klik lama\nGeser 2 jari: scroll\nKetuk 2 jari: kembali\nKetuk 3 jari: beranda\nTahan Volume Bawah 1 detik: nyala atau mati", 16, 0xFFFFFFFF);
+                  button(box, "Aktifkan izin aksesibilitas", 0xFF24365E, 0xFFFFFFFF,
+                      () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                  button(box, "Nyalakan touchpad", 0xFFFFFFFF, 0xFF14213D, () -> {
+                      if (PadService.live == null)
+                          Toast.makeText(this, "Aktifkan dulu izin aksesibilitas", Toast.LENGTH_LONG).show();
+                      else if (!PadService.live.active()) PadService.live.toggle();
+                  });
+                  text(box, "Kecepatan kursor", 14, 0xFFAFC3E8);
+                  SeekBar bar = new SeekBar(this);
+                  bar.setMax(30);
+                  bar.setProgress(getSharedPreferences("s", 0).getInt("speed", 14));
+                  bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                      public void onProgressChanged(SeekBar b, int v, boolean user) {
+                          getSharedPreferences("s", 0).edit().putInt("speed", Math.max(5, v)).apply();
+                      }
+                      public void onStartTrackingTouch(SeekBar b) {}
+                      public void onStopTrackingTouch(SeekBar b) {}
+                  });
+                  box.addView(bar);
+                  ScrollView sv = new ScrollView(this);
+                  sv.setBackgroundColor(0xFF14213D);
+                  sv.addView(box);
+                  setContentView(sv);
+              }
+          }
+          EOF
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dilayarku-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
