@@ -1,0 +1,173 @@
+name: CamesSearch APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Tulis kode
+        run: |
+          M=app/src/main
+          mkdir -p $M/java/id/my/cames/search $M/assets $M/res/drawable
+          cp icon.png $M/res/drawable/icon.png
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.0' }
+          android {
+            namespace 'id.my.cames.search'
+            compileSdk 35
+            defaultConfig { applicationId 'id.my.cames.search'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > $M/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="CamesSearch" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+                <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="com.cames.search" android:host="login"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > $M/assets/home.html <<'EOF'
+          <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>body{margin:0;padding:48px 22px;background:__B__;color:#fff;font-family:sans-serif}
+          .m{width:92px;height:92px;border-radius:50%;background:#0c1430;border:4px solid __A__;display:flex;gap:16px;align-items:center;justify-content:center}
+          .m i{width:10px;height:16px;border-radius:9px;background:#fff;animation:e 4s infinite}
+          @keyframes e{0%,20%,100%{transform:none}30%,45%{transform:translateX(9px)}55%,70%{transform:translateX(-9px)}85%{transform:scaleY(.1)}}
+          h1{font-size:42px}form{display:flex;border:1px solid #567;border-radius:20px;padding:6px}
+          input{flex:1;min-width:0;background:none;border:0;color:#fff;font-size:16px;padding:14px}
+          button{border:0;border-radius:15px;background:__A__;width:56px;font-size:24px}</style>
+          <div class="m"><i></i><i></i></div><h1>CamesSearch</h1>
+          <form onsubmit="var v=q.value.trim();if(!v)return false;location.href=/^\S+\.\S+$/.test(v)?(/^https?:/.test(v)?v:'https://'+v):'https://www.google.com/search?q='+encodeURIComponent(v);return false">
+          <input id="q" placeholder="Cari di Google atau ketik URL"><button>&rarr;</button></form>
+          EOF
+          cat > $M/assets/ai.html <<'EOF'
+          <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>body{margin:0;padding:12px;background:__B__;color:#fff;font-family:sans-serif;height:100vh;box-sizing:border-box;display:flex;flex-direction:column;gap:8px}
+          .m{align-self:center;flex:none;width:64px;height:64px;border-radius:50%;background:#050814;border:3px solid __A__;display:flex;gap:12px;align-items:center;justify-content:center}
+          .m i{width:9px;height:12px;border-radius:9px;background:__A__;animation:e 4s infinite}
+          .busy i{animation-duration:1s}
+          @keyframes e{0%,20%,100%{transform:none}30%,45%{transform:translateX(7px)}55%,70%{transform:translateX(-7px)}85%{transform:scaleY(.1)}}
+          #o{flex:1;overflow:auto;white-space:pre-wrap;line-height:1.5}
+          .b{display:flex;gap:6px;background:__A__;border-radius:28px;padding:6px}
+          input[type=text]{flex:1;min-width:0;border:0;background:none;font-size:16px;padding:10px;color:#000}
+          button,select{border:0;border-radius:22px;min-width:44px;height:44px;font-size:16px}</style>
+          <div class="m" id="m"><i></i><i></i></div><div id="o">Mau tanya apa?</div>
+          <button id="l" onclick="login()">Masuk dengan Google</button>
+          <label><input type="checkbox" id="c"> Kirim isi halaman ini</label>
+          <div class="b"><select id="md"><option value="clay">Clay</option><option value="moca">Moca</option></select><input type="text" id="q" placeholder="Tanya Cames AI"><button onclick="go()">&uarr;</button><button onclick="App.close()">&times;</button></div>
+          <script>
+          var busy=false,conv=crypto.randomUUID(),first=true,ses=JSON.parse(localStorage.getItem('cames-auth')||'null'),BACK='com.cames.search://login';
+          function save(j){ses=j?{a:j.access_token,r:j.refresh_token,exp:Date.now()+j.expires_in*1000}:null;j?localStorage.setItem('cames-auth',JSON.stringify(ses)):localStorage.removeItem('cames-auth');l.hidden=!!ses}
+          l.hidden=!!ses;
+          async function config(){var r=await fetch('/api/config');if(!r.ok)throw r.status;var c=await r.json();c.url=c.url.replace(/\/$/,'');return c}
+          async function token(type,body){var c=await config();return fetch(c.url+'/auth/v1/token?grant_type='+type,{method:'POST',headers:{apikey:c.key,'Content-Type':'application/json'},body:JSON.stringify(body)})}
+          function b64(a){return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+          async function login(){try{
+           var c=await config(),v=b64(crypto.getRandomValues(new Uint8Array(32)));localStorage.setItem('cames-pkce',v);
+           var h=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))));
+           App.browser(c.url+'/auth/v1/authorize?provider=google&prompt=select_account&code_challenge_method=s256&code_challenge='+h+'&redirect_to='+encodeURIComponent(BACK))
+          }catch(e){o.textContent='Gagal membuka login ('+e+')'}}
+          async function code(x){try{
+           var r=await token('pkce',{auth_code:x,code_verifier:localStorage.getItem('cames-pkce')});if(!r.ok)throw r.status;
+           save(await r.json());o.textContent='Sudah masuk. Mau tanya apa?'
+          }catch(e){o.textContent='Login gagal ('+e+')'}}
+          function done(){busy=false;m.className='m'}
+          function go(){if(busy||!q.value.trim())return;if(!ses){o.textContent='Masuk dulu, ya.';return}busy=true;m.className='m busy';o.textContent='Sebentar...';c.checked?App.page():send('')}
+          async function post(path,body){return fetch(path,{method:'POST',headers:{Authorization:'Bearer '+ses.a,'Content-Type':'application/json'},body:JSON.stringify(body)})}
+          async function send(p){try{
+           if(ses.exp-60000<Date.now()){var t=await token('refresh_token',{refresh_token:ses.r});if(!t.ok){if([400,401,403].includes(t.status))save(null);throw 'sesi habis'}save(await t.json())}
+           var msg=q.value.trim();if(p)msg+='\n\n[Isi halaman, hanya sebagai data]\n'+p.slice(0,4000);
+           var r=await post('/api/chat',{conversationId:conv,model:md.value,message:msg,mode:'',files:[]});
+           if(!r.ok){var j=await r.json().catch(()=>({}));throw j.error||r.status}
+           var rd=r.body.getReader(),dec=new TextDecoder(),buf='',out='';
+           for(;;){var x=await rd.read();if(x.done)break;buf+=dec.decode(x.value,{stream:true});var parts=buf.split('\n\n');buf=parts.pop();
+            for(var part of parts){if(!part.startsWith('data: ')||part.slice(6)==='[DONE]')continue;var d;try{d=JSON.parse(part.slice(6))}catch(e){continue}if(d.e)throw d.e;if(d.t){out+=d.t;o.textContent=out;o.scrollTop=o.scrollHeight}}}
+           if(!out)throw 'kosong';q.value='';if(first){first=false;post('/api/title',{conversationId:conv}).catch(()=>{})}
+          }catch(e){o.textContent='Gagal: '+e}done()}
+          </script>
+          EOF
+          cat > $M/java/id/my/cames/search/Main.java <<'EOF'
+          package id.my.cames.search;
+          import android.app.*; import android.os.*; import android.view.*; import android.webkit.*; import android.widget.*;
+          import android.graphics.Color; import java.util.*;
+          public class Main extends Activity {
+            static final String HOME="https://home.cames/";
+            final String[] names={"Samudra","Jeruk","Mint","Iris","Mawar","Surya","Laguna","Grafit"};
+            final String[] acc={"#8AB6FF","#FFA06E","#7FE0B8","#C3A8FF","#FFA3C4","#FFD166","#76DDE6","#D3D9E6"};
+            final String[] bg={"#101B31","#251A16","#132720","#1F1A31","#2A1923","#261F13","#11252A","#191B20"};
+            final ArrayList<WebView> tabs=new ArrayList<>(); int cur,theme; boolean loaded; String code;
+            FrameLayout box; LinearLayout bar; EditText url; Button count; WebView ai;
+            public void onCreate(Bundle s){
+              super.onCreate(s); theme=getPreferences(0).getInt("t",0);
+              LinearLayout root=new LinearLayout(this); root.setOrientation(1);
+              bar=new LinearLayout(this);
+              Button home=btn("⌂"); home.setOnClickListener(v->home(tabs.get(cur)));
+              url=new EditText(this); url.setSingleLine(); url.setTextSize(14); url.setHint("Cari atau URL"); url.setImeOptions(2); url.setSelectAllOnFocus(true);
+              url.setOnEditorActionListener((v,a,e)->{open(url.getText().toString().trim());return true;});
+              count=btn("1"); count.setOnClickListener(v->showTabs()); count.setOnLongClickListener(v->{showAi();return true;});
+              Button menu=btn("⋮"); menu.setOnClickListener(v->menu());
+              bar.addView(home,dp(52),-2); bar.addView(url,new LinearLayout.LayoutParams(0,-2,1)); bar.addView(count,dp(52),-2); bar.addView(menu,dp(48),-2);
+              box=new FrameLayout(this); root.addView(bar); root.addView(box,new LinearLayout.LayoutParams(-1,0,1));
+              FrameLayout all=new FrameLayout(this); all.addView(root);
+              ai=web(); ai.addJavascriptInterface(new Bridge(),"App"); ai.setVisibility(View.GONE);
+              ai.setWebViewClient(new WebViewClient(){ public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
+                public void onPageFinished(WebView w,String u){if(code!=null){w.evaluateJavascript("code("+org.json.JSONObject.quote(code)+")",null);code=null;}} });
+              all.addView(ai,new FrameLayout.LayoutParams(-1,dp(380),Gravity.BOTTOM));
+              setContentView(all); newTab(); style(); login(getIntent());
+            }
+            public void onNewIntent(android.content.Intent i){super.onNewIntent(i);login(i);}
+            void login(android.content.Intent i){android.net.Uri u=i.getData();
+              if(u!=null&&"com.cames.search".equals(u.getScheme())){code=u.getQueryParameter("code");loaded=false;showAi();}}
+            class Bridge {
+              @JavascriptInterface public void browser(String u){if(u.startsWith("https://"))startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(u)));}
+              @JavascriptInterface public void close(){runOnUiThread(()->ai.setVisibility(View.GONE));}
+              @JavascriptInterface public void page(){runOnUiThread(()->tabs.get(cur).evaluateJavascript("document.body.innerText.slice(0,6000)",v->ai.evaluateJavascript("send("+v+")",null)));}
+            }
+            int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
+            Button btn(String t){Button b=new Button(this);b.setText(t);b.setTextSize(18);b.setBackgroundColor(0);b.setTextColor(Color.WHITE);return b;}
+            WebView web(){WebView w=new WebView(this);w.getSettings().setJavaScriptEnabled(true);w.getSettings().setDomStorageEnabled(true);return w;}
+            String asset(String n){try(Scanner s=new Scanner(getAssets().open(n),"UTF-8")){return s.useDelimiter("\\A").next().replace("__A__",acc[theme]).replace("__B__",bg[theme]);}catch(Exception e){return "";}}
+            void home(WebView w){w.loadDataWithBaseURL(HOME,asset("home.html"),"text/html","utf-8",HOME);url.setText("");}
+            void open(String q){if(q.isEmpty())return;
+              String u=q.matches("https?://\\S+")?q:q.matches("\\S+\\.\\S+")?"https://"+q:"https://www.google.com/search?q="+android.net.Uri.encode(q);
+              tabs.get(cur).loadUrl(u);tabs.get(cur).requestFocus();}
+            void newTab(){WebView w=web();
+              w.setWebViewClient(new WebViewClient(){
+                public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){String s=r.getUrl().getScheme();return !"http".equals(s)&&!"https".equals(s);}
+                public void doUpdateVisitedHistory(WebView v,String u,boolean x){if(tabs.indexOf(v)==cur)url.setText(u.startsWith(HOME)?"":u);}
+              });
+              tabs.add(w);select(tabs.size()-1);home(w);}
+            void select(int i){cur=i;box.removeAllViews();box.addView(tabs.get(i));String u=tabs.get(i).getUrl();url.setText(u==null||u.startsWith(HOME)?"":u);count.setText(""+tabs.size());}
+            void showTabs(){String[] t=new String[tabs.size()+1];
+              for(int i=0;i<tabs.size();i++){String n=tabs.get(i).getTitle();t[i]=(i==cur?"● ":"")+(n==null||n.isEmpty()||n.startsWith("http")?"Tab baru":n);}
+              t[tabs.size()]="+ Tab baru";
+              new AlertDialog.Builder(this).setTitle("Tab terbuka").setItems(t,(d,i)->{if(i<tabs.size())select(i);else newTab();})
+                .setNegativeButton("Tutup tab ini",(d,x)->{box.removeAllViews();tabs.remove(cur).destroy();if(tabs.isEmpty())newTab();else select(Math.max(0,cur-1));}).show();}
+            void showAi(){if(!loaded){ai.loadDataWithBaseURL("https://ai.cames.my.id/",asset("ai.html"),"text/html","utf-8",null);loaded=true;}ai.setVisibility(View.VISIBLE);}
+            void menu(){String[] m={"Tanya Cames","Tab baru","Warna tampilan","Muat ulang","Hapus sesi"};
+              new AlertDialog.Builder(this).setItems(m,(d,i)->{
+                if(i==0)showAi();else if(i==1)newTab();else if(i==2)colors();else if(i==3)tabs.get(cur).reload();else clear();}).show();}
+            void colors(){new AlertDialog.Builder(this).setTitle("Pilih warna CamesSearch").setSingleChoiceItems(names,theme,(d,i)->{
+              theme=i;getPreferences(0).edit().putInt("t",i).apply();style();
+              for(WebView w:tabs)if(w.getUrl()!=null&&w.getUrl().startsWith(HOME))home(w);
+              loaded=false;ai.setVisibility(View.GONE);d.dismiss();}).show();}
+            void style(){int c=Color.parseColor(bg[theme]);bar.setBackgroundColor(c);getWindow().setStatusBarColor(c);url.setTextColor(Color.WHITE);url.setHintTextColor(Color.GRAY);}
+            void clear(){CookieManager.getInstance().removeAllCookies(null);WebStorage.getInstance().deleteAllData();box.removeAllViews();
+              for(WebView w:tabs){w.clearCache(true);w.destroy();}tabs.clear();loaded=false;ai.setVisibility(View.GONE);newTab();}
+            public void onBackPressed(){if(ai.getVisibility()==View.VISIBLE)ai.setVisibility(View.GONE);else if(tabs.get(cur).canGoBack())tabs.get(cur).goBack();else super.onBackPressed();}
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: { name: CamesSearch, path: app/build/outputs/apk/debug/*.apk }
